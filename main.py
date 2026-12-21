@@ -5,18 +5,20 @@ Desktop application for analyzing power outage schedules from images
 with automatic time detection and calendar export functionality.
 """
 
-import tkinter as tk
-from src.ui.main_window import ScheduleAnalyzerUI
+import sys
+
+from PySide6.QtWidgets import QApplication
+
+from src.ui.main_window import ScheduleAnalyzerWindow
 
 
-def main() -> None:
-    """Initialize and run the application."""
-    root = tk.Tk()
-    app = ScheduleAnalyzerUI(root)
-    root.mainloop()
+def main() -> int:
+    """Initialize and run the application; returns the exit code."""
+    app = QApplication(sys.argv)
+    window = ScheduleAnalyzerWindow()
+    window.show()
+    return app.exec()
 
 
 if __name__ == "__main__":
-    main()
-
-
+    sys.exit(main())
