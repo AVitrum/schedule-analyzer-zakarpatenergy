@@ -18,13 +18,16 @@ from PySide6.QtWidgets import (
 from analyze_schedule import ScheduleConfig
 from src.themes.theme_manager import ModernTheme, build_stylesheet
 from src.ui.preview import NO_OVERLAY_NOTE, ImagePreview
-from src.ui.result_builder import analyze_all_queues, build_result, result_text
+from src.ui.result_builder import analyze_all_queues, build_result, comparison_text, result_text
 from src.ui.sample_points import sample_points
+from src.ui.timeline import QueueTimeline
 from src.utils.calendar_export import CalendarExporter
 
 IMAGE_FILTER = "Зображення (*.png *.jpg *.jpeg *.bmp *.gif *.webp);;Всі файли (*.*)"
 THEMES = ["Системна", "Світла", "Темна"]
 CLIPBOARD_NAME = "Зображення з буфера"
+COMPARISON_TAB = 1
+ROW_HEIGHT = 22
 
 
 class ScheduleAnalyzerWindow(QMainWindow):
@@ -34,12 +37,14 @@ class ScheduleAnalyzerWindow(QMainWindow):
         """Build the widgets and show tomorrow's date by default."""
         super().__init__()
         self.setWindowTitle("Аналізатор графіка відключень")
-        self.resize(760, 620)
+        self.resize(820, 840)
         self.setAcceptDrops(True)
 
         self._image: Optional[Image.Image] = None
         self._result: Optional[Dict] = None
         self._unanalysable = False
+        self._comparison: Optional[List[Dict]] = None
+        self._syncing = False
 
         self._build_ui()
         self.set_date_offset(1)
@@ -92,6 +97,7 @@ class ScheduleAnalyzerWindow(QMainWindow):
         self.queue_box = QComboBox()
         self.queue_box.addItems(list(ScheduleConfig.QUEUE_COORDINATES))
         self.analyze_button = QPushButton("Аналізувати")
+        self.analyze_button.setObjectName("primary")
         self.analyze_button.clicked.connect(self.analyze)
         self.compare_button = QPushButton("Порівняти всі черги")
         self.compare_button.clicked.connect(self.compare_all)
@@ -110,16 +116,31 @@ class ScheduleAnalyzerWindow(QMainWindow):
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["Черга", "Відключень", "Загалом"])
         self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.currentCellChanged.connect(self._on_table_row_changed)
+        # A click on the already-current row emits no currentCellChanged.
+        self.table.cellClicked.connect(lambda row, _col: self._on_table_row_changed(row, 0, 0, 0))
+        self.timeline = QueueTimeline()
+        self.timeline.queue_clicked.connect(self._select_queue)
+        comparison = QWidget()
+        comparison_layout = QVBoxLayout(comparison)
+        comparison_layout.setContentsMargins(6, 6, 6, 6)
+        comparison_layout.addWidget(self.timeline)
+        comparison_layout.addWidget(self.table, 1)
         self.tabs.addTab(self.result_label, "Результат")
         self.preview = ImagePreview()
-        self.tabs.addTab(self.table, "Порівняння черг")
+        self.tabs.addTab(comparison, "Порівняння черг")
         self.tabs.addTab(self.preview, "Зображення")
+        self.tabs.currentChanged.connect(self._update_copy_state)
         root.addWidget(self.tabs, 1)
 
         action_row = QHBoxLayout()
         self.copy_button = QPushButton("Копіювати")
-        self.copy_button.clicked.connect(self.copy_json)
+        self.copy_button.clicked.connect(self.copy_current)
         self.save_button = QPushButton("Зберегти")
         self.save_button.clicked.connect(self.save_json)
         self.calendar_button = QPushButton("Календар")
@@ -139,7 +160,9 @@ class ScheduleAnalyzerWindow(QMainWindow):
         dark = ModernTheme.detect_system_theme() if name == "Системна" else name == "Темна"
         app = QApplication.instance()
         app.setStyle("Fusion")
-        app.setStyleSheet(build_stylesheet(ModernTheme.get_theme_colors(dark)))
+        colors = ModernTheme.get_theme_colors(dark)
+        app.setStyleSheet(build_stylesheet(colors))
+        self.timeline.set_colors(colors)
 
     # ----- input -----
 
@@ -174,7 +197,7 @@ class ScheduleAnalyzerWindow(QMainWindow):
         self._unanalysable = False
         self.source_label.setText(name)
         self._set_result(None)
-        self.table.setRowCount(0)
+        self._set_comparison(None)
         self.preview.set_image(image)
         self._refresh_overlay(report=True)
         self.statusBar().showMessage(f"Завантажено: {name}")
@@ -244,6 +267,30 @@ class ScheduleAnalyzerWindow(QMainWindow):
         """Move the overlay to the new queue; keep a shown result in step."""
         self._refresh_overlay()
         self._refresh_result()
+        self._sync_selection()
+
+    def _select_queue(self, queue: str) -> None:
+        """Choose a queue from the timeline or the table; the tab stays as it is."""
+        self.queue_box.setCurrentText(queue)
+
+    def _on_table_row_changed(self, row: int, _column: int, _prev_row: int, _prev_col: int) -> None:
+        """A table row became current: select its queue."""
+        if self._syncing or row < 0 or self._comparison is None:
+            return
+        self._select_queue(self._comparison[row]["queue"])
+
+    def _sync_selection(self) -> None:
+        """Emphasise the chosen queue in the timeline and the table."""
+        queue = self.queue_box.currentText()
+        self.timeline.set_selected(queue)
+        self._syncing = True
+        try:
+            for row, data in enumerate(self._comparison or []):
+                if data["queue"] == queue:
+                    self.table.selectRow(row)
+                    break
+        finally:
+            self._syncing = False
 
     def _on_date_changed(self, _date: QDate = None) -> None:
         """Keep a shown result in step with the new date."""
@@ -265,8 +312,17 @@ class ScheduleAnalyzerWindow(QMainWindow):
         self._result = result
         self.result_label.setText(
             result_text(result) if result else "Результат з’явиться тут")
-        for button in (self.copy_button, self.save_button, self.calendar_button):
+        for button in (self.save_button, self.calendar_button):
             button.setEnabled(result is not None)
+        self._update_copy_state()
+
+    def _update_copy_state(self, _index: int = 0) -> None:
+        """Enable Copy when the current tab has something to copy."""
+        if self.tabs.currentIndex() == COMPARISON_TAB:
+            has_data = self._comparison is not None
+        else:
+            has_data = self._result is not None
+        self.copy_button.setEnabled(has_data)
 
     def analyze(self) -> None:
         """Analyze the chosen queue and show the readable result."""
@@ -290,17 +346,27 @@ class ScheduleAnalyzerWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Помилка", f"Помилка під час порівняння:\n{exc}")
             return
-        self._fill_table(rows)
-        self.tabs.setCurrentIndex(1)
+        self._set_comparison(rows)
+        self.tabs.setCurrentIndex(COMPARISON_TAB)
         self.statusBar().showMessage(f"Порівняння завершено для {len(rows)} черг")
 
-    def _fill_table(self, rows: List[Dict]) -> None:
-        """Show per-queue comparison rows in the table."""
-        self.table.setRowCount(len(rows))
-        for i, row in enumerate(rows):
-            values = [row["queue"], str(row["count"]), f"{row['hours']} год {row['minutes']} хв"]
-            for j, value in enumerate(values):
-                self.table.setItem(i, j, QTableWidgetItem(value))
+    def _set_comparison(self, rows: Optional[List[Dict]]) -> None:
+        """Store comparison rows (None clears them) and show them in timeline and table."""
+        self._comparison = rows
+        self.timeline.set_rows(rows or [])
+        self._syncing = True
+        try:
+            self.table.clearSelection()
+            self.table.setRowCount(len(rows or []))
+            for i, row in enumerate(rows or []):
+                values = [row["queue"], str(row["count"]),
+                          f"{row['hours']} год {row['minutes']} хв"]
+                for j, value in enumerate(values):
+                    self.table.setItem(i, j, QTableWidgetItem(value))
+        finally:
+            self._syncing = False
+        self._sync_selection()
+        self._update_copy_state()
 
     # ----- output -----
 
@@ -314,6 +380,20 @@ class ScheduleAnalyzerWindow(QMainWindow):
             return
         QApplication.clipboard().setText(self._json_text())
         self.statusBar().showMessage("JSON скопійовано в буфер")
+
+    def copy_comparison(self) -> None:
+        """Copy the comparison as tab-separated text to the clipboard."""
+        if self._comparison is None:
+            return
+        QApplication.clipboard().setText(comparison_text(self._comparison))
+        self.statusBar().showMessage("Порівняння скопійовано в буфер")
+
+    def copy_current(self) -> None:
+        """Copy what the current tab shows: the comparison, or else the result JSON."""
+        if self.tabs.currentIndex() == COMPARISON_TAB:
+            self.copy_comparison()
+        else:
+            self.copy_json()
 
     def _default_name(self, extension: str) -> str:
         """Suggested file name for the stored result."""
