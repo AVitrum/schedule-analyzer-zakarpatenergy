@@ -10,6 +10,9 @@
 - `src/ui/result_builder.py` — Qt-free: `build_result`, `analyze_all_queues` (rows include `outages`), `comparison_text`.
 - `src/ui/sample_points.py` — cell centres the analysis reads.
 - `src/themes/theme_manager.py` — theme colours (incl. `grid`) and `build_stylesheet`.
+- `src/net/config.py` — all network settings (host, keys, caps, timeout, cooldown, QSettings keys).
+- `src/net/schedule_source.py` — Qt-free: URL/value rules, `schedule_date`, `plan_flow` (tomorrow, then today, max 3 requests), `source_label`.
+- `src/net/downloader.py` — `HttpDownloader`: async QtNetwork GET with https-only, timeout, size cap, no redirects.
 - `src/utils/` — time totals, calendar export (frozen).
 - `tests/` — pytest; golden tests and fixtures are read-only; Qt tests run offscreen.
 
