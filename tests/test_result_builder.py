@@ -71,6 +71,7 @@ def test_all_queues_21():
     ]
     assert results[1] == {
         "queue": "Черга 1-2", "count": 2, "hours": 4, "minutes": 30, "total_minutes": 270,
+        "outages": _o(("08:00", "10:30"), ("18:00", "20:00")),
     }
 
 
