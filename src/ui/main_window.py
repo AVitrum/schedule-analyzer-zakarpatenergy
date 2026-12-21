@@ -4,11 +4,11 @@ import io
 import json
 import os
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
-from PySide6.QtCore import QBuffer, QByteArray, QDate, QIODevice, QRect, Qt
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
+from PySide6.QtCore import QBuffer, QByteArray, QDate, QIODevice, QRect, QSettings, Qt, QTimer
+from PySide6.QtGui import QAction, QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDateEdit, QFileDialog, QHBoxLayout, QLabel,
     QMainWindow, QMessageBox, QPushButton, QStatusBar, QTableWidget,
@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 )
 
 from analyze_schedule import ScheduleConfig
+from src.net import config
+from src.net.schedule_source import KYIV, Downloader, FlowResult, plan_flow, source_label
 from src.themes.theme_manager import ModernTheme, build_stylesheet
 from src.ui.preview import NO_OVERLAY_NOTE, ImagePreview
 from src.ui.result_builder import analyze_all_queues, build_result, comparison_text, result_text
@@ -30,6 +32,10 @@ COMPARISON_TAB = 1
 ROW_HEIGHT = 22
 START_SIZE = (820, 840)
 FRAME_ALLOWANCE = 40  # title bar and borders around the client area
+REFRESH_TEXT = "Оновити"
+LOADING_TEXT = "Завантаження…"
+FETCHED_NAME = "Сайт постачальника"
+DROPPED_MESSAGE = "Завантажене з сайту зображення відкинуто: ви вже відкрили своє"
 
 
 def clamp_size(width: int, height: int, available: QRect) -> Tuple[int, int]:
@@ -41,9 +47,31 @@ def clamp_size(width: int, height: int, available: QRect) -> Tuple[int, int]:
 class ScheduleAnalyzerWindow(QMainWindow):
     """Main window: image input, date and queue choice, readable result."""
 
-    def __init__(self) -> None:
-        """Build the widgets and show tomorrow's date by default."""
+    def __init__(
+        self,
+        downloader: Optional[Downloader] = None,
+        settings: Optional[QSettings] = None,
+        clock: Optional[Callable[[], datetime]] = None,
+        cooldown_ms: int = config.COOLDOWN_SECONDS * 1000,
+    ) -> None:
+        """Build the widgets and show tomorrow's date by default.
+
+        `downloader` defaults to `HttpDownloader`, created only on the first
+        fetch; `settings` defaults to the application's `QSettings`; `clock`
+        returns the current time (timezone-aware, Kyiv by default);
+        `cooldown_ms` is how long the refresh button stays off after a fetch.
+        The constructor never makes a request: see `fetch_on_start`.
+        """
         super().__init__()
+        self._downloader = downloader
+        self._settings = settings if settings is not None else QSettings()
+        self._clock = clock or (lambda: datetime.now(KYIV))
+        self._cooldown_ms = cooldown_ms
+        self._loading = False
+        self._user_loads = 0
+        self._cooldown = QTimer(self)
+        self._cooldown.setSingleShot(True)
+        self._cooldown.timeout.connect(self._end_cooldown)
         self.setWindowTitle("Аналізатор графіка відключень")
         screen = QApplication.primaryScreen()
         if screen is not None:
@@ -59,6 +87,7 @@ class ScheduleAnalyzerWindow(QMainWindow):
         self._syncing = False
 
         self._build_ui()
+        self._build_menu()
         self.set_date_offset(1)
         self.apply_theme("Системна")
 
@@ -80,6 +109,10 @@ class ScheduleAnalyzerWindow(QMainWindow):
         self.theme_box.currentTextChanged.connect(self.apply_theme)
         file_row.addWidget(self.pick_button)
         file_row.addWidget(self.source_label, 1)
+        self.refresh_button = QPushButton(REFRESH_TEXT)
+        self.refresh_button.setToolTip("Завантажити поточний графік із сайту постачальника")
+        self.refresh_button.clicked.connect(self.refresh)
+        file_row.addWidget(self.refresh_button)
         file_row.addWidget(QLabel("Тема:"))
         file_row.addWidget(self.theme_box)
         root.addLayout(file_row)
@@ -119,6 +152,12 @@ class ScheduleAnalyzerWindow(QMainWindow):
         queue_row.addWidget(self.compare_button)
         queue_row.addStretch(1)
         root.addLayout(queue_row)
+
+        self.fetch_label = QLabel("")
+        self.fetch_label.setObjectName("hint")
+        self.fetch_label.setWordWrap(True)
+        self.fetch_label.setVisible(False)
+        root.addWidget(self.fetch_label)
 
         self.tabs = QTabWidget()
         self.result_label = QLabel("Результат з’явиться тут")
@@ -165,6 +204,87 @@ class ScheduleAnalyzerWindow(QMainWindow):
 
         self.setStatusBar(QStatusBar())
 
+    def _build_menu(self) -> None:
+        """Create the settings menu with the start-up download switch."""
+        menu = self.menuBar().addMenu("Налаштування")
+        self.auto_fetch_action = QAction("Завантажувати при запуску", self)
+        self.auto_fetch_action.setCheckable(True)
+        self.auto_fetch_action.setChecked(
+            bool(self._settings.value(config.SETTINGS_AUTO_FETCH_KEY, True, type=bool)))
+        self.auto_fetch_action.toggled.connect(self._on_auto_fetch_toggled)
+        menu.addAction(self.auto_fetch_action)
+
+    def _on_auto_fetch_toggled(self, checked: bool) -> None:
+        """Remember the start-up download choice."""
+        self._settings.setValue(config.SETTINGS_AUTO_FETCH_KEY, checked)
+        self._settings.sync()
+
+    # ----- download -----
+
+    def fetch_on_start(self) -> None:
+        """Run the download once at app start, only when the option is on."""
+        if self.auto_fetch_action.isChecked():
+            self._start_fetch(startup=True)
+
+    def refresh(self) -> None:
+        """Explicit wish ("Оновити"): download and replace the current image."""
+        self._start_fetch(startup=False)
+
+    def _start_fetch(self, startup: bool) -> None:
+        """Start one flow unless one is running or the cooldown is on."""
+        if self._loading or self._cooldown.isActive():
+            return
+        if self._downloader is None:
+            from src.net.downloader import HttpDownloader
+            self._downloader = HttpDownloader()
+        self._loading = True
+        self.refresh_button.setEnabled(False)
+        self.refresh_button.setText(LOADING_TEXT)
+        self.statusBar().showMessage("Завантаження графіка із сайту…")
+        seen = self._user_loads
+        plan_flow(self._downloader, self._clock(),
+                  lambda result: self._on_fetched(result, startup, seen))
+
+    def _on_fetched(self, result: FlowResult, startup: bool, seen: int) -> None:
+        """Finish a flow: start the cooldown, then show the image or the failure."""
+        self._loading = False
+        self.refresh_button.setText(REFRESH_TEXT)
+        self._cooldown.start(self._cooldown_ms)
+        if not result.ok:
+            self.statusBar().showMessage(result.message)
+            return
+        if startup and self._user_loads != seen:
+            self.statusBar().showMessage(DROPPED_MESSAGE)
+            return
+        try:
+            image = Image.open(io.BytesIO(result.image))
+            image.load()
+        except Exception:
+            self.statusBar().showMessage("Отримані дані не є зображенням.")
+            return
+        d = result.schedule_date
+        self.date_edit.setDate(QDate(d.year, d.month, d.day))
+        self.load_image(image, FETCHED_NAME, fetched=True)
+        self.fetch_label.setText(source_label(result.slot, result.upload_utc))
+        self.fetch_label.setVisible(True)
+        self._show_loaded_results()
+        self.statusBar().showMessage("Графік завантажено із сайту")
+
+    def _end_cooldown(self) -> None:
+        """Enable the refresh button again."""
+        self.refresh_button.setEnabled(True)
+
+    def _show_loaded_results(self) -> None:
+        """Fill the result and comparison for the loaded image; keep the current tab."""
+        if self._unanalysable:
+            return
+        try:
+            self._set_result(build_result(
+                self._image, self.queue_box.currentText(), self._date_obj()))
+            self._set_comparison(analyze_all_queues(self._image))
+        except Exception as exc:
+            self.statusBar().showMessage(f"Помилка під час аналізу: {exc}")
+
     # ----- theme -----
 
     def apply_theme(self, name: str) -> None:
@@ -203,8 +323,14 @@ class ScheduleAnalyzerWindow(QMainWindow):
         self.load_image(image, os.path.basename(path))
         return True
 
-    def load_image(self, image: Image.Image, name: str) -> None:
-        """Keep a PIL image as the current input and clear the old result."""
+    def load_image(self, image: Image.Image, name: str, fetched: bool = False) -> None:
+        """Keep a PIL image as the current input and clear the old result.
+
+        Any load not marked `fetched` counts as the user's own image.
+        """
+        if not fetched:
+            self._user_loads += 1
+            self.fetch_label.setVisible(False)
         self._image = image
         self._unanalysable = False
         self.source_label.setText(name)

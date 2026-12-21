@@ -7,12 +7,15 @@ with automatic time detection and calendar export functionality.
 
 import sys
 
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication
 
 from src.ui.main_window import ScheduleAnalyzerWindow
 
 
 SELF_CHECK_OPTION = "--self-check"
+APP_ORGANIZATION = "ScheduleAnalyzer"
+APP_NAME = "ScheduleAnalyzer"
 
 
 def main(argv: list = None) -> int:
@@ -25,9 +28,12 @@ def main(argv: list = None) -> int:
     if len(argv) >= 4 and argv[1] == SELF_CHECK_OPTION:
         from src.self_check import run_self_check
         return run_self_check(argv[2], argv[3], *argv[4:5])
+    QCoreApplication.setOrganizationName(APP_ORGANIZATION)
+    QCoreApplication.setApplicationName(APP_NAME)
     app = QApplication(sys.argv)
     window = ScheduleAnalyzerWindow()
     window.show()
+    window.fetch_on_start()
     return app.exec()
 
 
