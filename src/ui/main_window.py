@@ -4,10 +4,10 @@ import io
 import json
 import os
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from PIL import Image
-from PySide6.QtCore import QBuffer, QByteArray, QDate, QIODevice, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QDate, QIODevice, QRect, Qt
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDateEdit, QFileDialog, QHBoxLayout, QLabel,
@@ -28,6 +28,14 @@ THEMES = ["Системна", "Світла", "Темна"]
 CLIPBOARD_NAME = "Зображення з буфера"
 COMPARISON_TAB = 1
 ROW_HEIGHT = 22
+START_SIZE = (820, 840)
+FRAME_ALLOWANCE = 40  # title bar and borders around the client area
+
+
+def clamp_size(width: int, height: int, available: QRect) -> Tuple[int, int]:
+    """Limit a window size so it fits the available screen area."""
+    return (min(width, available.width()),
+            min(height, max(1, available.height() - FRAME_ALLOWANCE)))
 
 
 class ScheduleAnalyzerWindow(QMainWindow):
@@ -37,7 +45,11 @@ class ScheduleAnalyzerWindow(QMainWindow):
         """Build the widgets and show tomorrow's date by default."""
         super().__init__()
         self.setWindowTitle("Аналізатор графіка відключень")
-        self.resize(820, 840)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            self.resize(*clamp_size(*START_SIZE, screen.availableGeometry()))
+        else:
+            self.resize(*START_SIZE)
         self.setAcceptDrops(True)
 
         self._image: Optional[Image.Image] = None

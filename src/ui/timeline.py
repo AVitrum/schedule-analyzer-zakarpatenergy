@@ -22,6 +22,7 @@ LABEL_STEPS = (1, 2, 3, 4, 6, 12)
 DEFAULT_COLORS = {
     "input_bg": "#ffffff", "fg": "#2c2c2c", "border": "#d0d0d0",
     "text_secondary": "#707070", "accent": "#0078d4", "error": "#d13438",
+    "grid": "#c4c4c4",
 }
 
 
@@ -177,7 +178,8 @@ class QueueTimeline(QWidget):
                 tint.setAlpha(55)
                 painter.fillRect(self.lane_rect(index), tint)
 
-        grid = QColor(c["border"])
+        # The border colour equals the lane fill in the dark theme, so a dedicated grid colour is used.
+        grid = c["grid"]
         painter.setPen(QPen(grid, 1))
         for hour in range(25):
             x = left + hour / 24 * width
