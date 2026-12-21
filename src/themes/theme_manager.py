@@ -144,3 +144,34 @@ class ModernTheme:
             }
 
 
+def build_stylesheet(colors: Dict[str, str]) -> str:
+    """
+    Build a Qt stylesheet from a colour scheme.
+
+    Args:
+        colors: Dictionary returned by ModernTheme.get_theme_colors
+
+    Returns:
+        Stylesheet text applied to the whole application
+    """
+    return f"""
+QWidget {{ background-color: {colors['bg']}; color: {colors['fg']}; font-size: 10pt; }}
+QLabel#hint {{ color: {colors['text_secondary']}; }}
+QLabel#result {{ background-color: {colors['secondary_bg']}; border: 1px solid {colors['border']};
+    border-radius: 6px; padding: 12px; font-size: 13pt; }}
+QLineEdit, QDateEdit, QComboBox, QTableWidget {{ background-color: {colors['input_bg']};
+    color: {colors['input_fg']}; border: 1px solid {colors['border']}; border-radius: 4px; padding: 4px; }}
+QComboBox QAbstractItemView {{ background-color: {colors['input_bg']}; color: {colors['input_fg']};
+    selection-background-color: {colors['accent']}; }}
+QCalendarWidget QWidget {{ background-color: {colors['input_bg']}; color: {colors['input_fg']}; }}
+QHeaderView::section {{ background-color: {colors['secondary_bg']}; color: {colors['fg']};
+    border: 1px solid {colors['border']}; padding: 4px; }}
+QPushButton {{ background-color: {colors['button_bg']}; color: {colors['button_fg']};
+    border: none; border-radius: 4px; padding: 6px 14px; }}
+QPushButton:hover {{ background-color: {colors['button_hover']}; }}
+QPushButton:disabled {{ background-color: {colors['border']}; color: {colors['text_secondary']}; }}
+QTabWidget::pane {{ border: 1px solid {colors['border']}; }}
+QTabBar::tab {{ background-color: {colors['secondary_bg']}; color: {colors['fg']}; padding: 6px 14px; }}
+QTabBar::tab:selected {{ background-color: {colors['accent']}; color: {colors['button_fg']}; }}
+QStatusBar {{ color: {colors['text_secondary']}; }}
+"""

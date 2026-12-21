@@ -1,10 +1,6 @@
 """
 User Interface module.
 
-Contains the main application window and UI components.
+Contains the main application window and UI components. The window is not
+imported here so the Qt-free result_builder stays usable without PySide6.
 """
-
-from src.ui.main_window import ScheduleAnalyzerUI
-
-__all__ = ["ScheduleAnalyzerUI"]
-
