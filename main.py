@@ -12,8 +12,19 @@ from PySide6.QtWidgets import QApplication
 from src.ui.main_window import ScheduleAnalyzerWindow
 
 
-def main() -> int:
-    """Initialize and run the application; returns the exit code."""
+SELF_CHECK_OPTION = "--self-check"
+
+
+def main(argv: list = None) -> int:
+    """Initialize and run the application; returns the exit code.
+
+    Hidden option: `--self-check <image> <out.ics> [queue]` analyses the image,
+    writes the calendar file and exits 0 or 1 without showing a window.
+    """
+    argv = sys.argv if argv is None else argv
+    if len(argv) >= 4 and argv[1] == SELF_CHECK_OPTION:
+        from src.self_check import run_self_check
+        return run_self_check(argv[2], argv[3], *argv[4:5])
     app = QApplication(sys.argv)
     window = ScheduleAnalyzerWindow()
     window.show()
