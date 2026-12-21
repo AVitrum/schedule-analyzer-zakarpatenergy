@@ -17,7 +17,9 @@ from PySide6.QtWidgets import (
 
 from analyze_schedule import ScheduleConfig
 from src.themes.theme_manager import ModernTheme, build_stylesheet
+from src.ui.preview import NO_OVERLAY_NOTE, ImagePreview
 from src.ui.result_builder import analyze_all_queues, build_result, result_text
+from src.ui.sample_points import sample_points
 from src.utils.calendar_export import CalendarExporter
 
 IMAGE_FILTER = "Зображення (*.png *.jpg *.jpeg *.bmp *.gif *.webp);;Всі файли (*.*)"
@@ -37,6 +39,7 @@ class ScheduleAnalyzerWindow(QMainWindow):
 
         self._image: Optional[Image.Image] = None
         self._result: Optional[Dict] = None
+        self._unanalysable = False
 
         self._build_ui()
         self.set_date_offset(1)
@@ -77,6 +80,7 @@ class ScheduleAnalyzerWindow(QMainWindow):
         today.clicked.connect(lambda: self.set_date_offset(0))
         tomorrow = QPushButton("Завтра")
         tomorrow.clicked.connect(lambda: self.set_date_offset(1))
+        self.date_edit.dateChanged.connect(self._on_date_changed)
         date_row.addWidget(self.date_edit)
         date_row.addWidget(today)
         date_row.addWidget(tomorrow)
@@ -91,6 +95,7 @@ class ScheduleAnalyzerWindow(QMainWindow):
         self.analyze_button.clicked.connect(self.analyze)
         self.compare_button = QPushButton("Порівняти всі черги")
         self.compare_button.clicked.connect(self.compare_all)
+        self.queue_box.currentTextChanged.connect(self._on_queue_changed)
         queue_row.addWidget(self.queue_box)
         queue_row.addWidget(self.analyze_button)
         queue_row.addWidget(self.compare_button)
@@ -107,7 +112,9 @@ class ScheduleAnalyzerWindow(QMainWindow):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.tabs.addTab(self.result_label, "Результат")
+        self.preview = ImagePreview()
         self.tabs.addTab(self.table, "Порівняння черг")
+        self.tabs.addTab(self.preview, "Зображення")
         root.addWidget(self.tabs, 1)
 
         action_row = QHBoxLayout()
@@ -164,9 +171,34 @@ class ScheduleAnalyzerWindow(QMainWindow):
     def load_image(self, image: Image.Image, name: str) -> None:
         """Keep a PIL image as the current input and clear the old result."""
         self._image = image
+        self._unanalysable = False
         self.source_label.setText(name)
         self._set_result(None)
+        self.table.setRowCount(0)
+        self.preview.set_image(image)
+        self._refresh_overlay(report=True)
         self.statusBar().showMessage(f"Завантажено: {name}")
+
+    def _refresh_overlay(self, report: bool = False) -> None:
+        """Redraw the overlay for the selected queue.
+
+        An image the analysis cannot read gets a plain preview; the error dialog
+        is shown only when `report` is set (once, on load), never on later refreshes.
+        """
+        if self._image is None:
+            return
+        if self._unanalysable:
+            self.preview.set_overlay(None, NO_OVERLAY_NOTE)
+            return
+        try:
+            points = sample_points(self._image, self.queue_box.currentText())
+        except Exception as exc:
+            self._unanalysable = True
+            self.preview.set_overlay(None, NO_OVERLAY_NOTE)
+            if report:
+                QMessageBox.critical(self, "Помилка", f"Помилка під час аналізу:\n{exc}")
+            return
+        self.preview.set_overlay(points)
 
     def paste_image(self) -> None:
         """Take an image from the clipboard (Ctrl+V)."""
@@ -207,6 +239,26 @@ class ScheduleAnalyzerWindow(QMainWindow):
             QMessageBox.critical(self, "Помилка", "Спочатку виберіть зображення!")
             return False
         return True
+
+    def _on_queue_changed(self, _text: str = "") -> None:
+        """Move the overlay to the new queue; keep a shown result in step."""
+        self._refresh_overlay()
+        self._refresh_result()
+
+    def _on_date_changed(self, _date: QDate = None) -> None:
+        """Keep a shown result in step with the new date."""
+        self._refresh_result()
+
+    def _refresh_result(self) -> None:
+        """Silently re-analyse when a result is shown; never opens a dialog or a tab."""
+        if self._image is None or self._result is None:
+            return
+        try:
+            result = build_result(self._image, self.queue_box.currentText(), self._date_obj())
+        except Exception:
+            self._set_result(None)
+            return
+        self._set_result(result)
 
     def _set_result(self, result: Optional[Dict]) -> None:
         """Store the result dict, refresh the label and button states."""
