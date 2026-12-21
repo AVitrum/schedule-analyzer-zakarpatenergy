@@ -1,7 +1,7 @@
 """Pure (Qt-free) helpers that turn a schedule image into result data."""
 
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from PIL import Image
 
@@ -9,6 +9,8 @@ from analyze_schedule import ScheduleConfig, analyze_row, resize_image, time_to_
 from src.utils.time_calculator import calculate_total_time, queue_sort_key
 
 EN_DASH = "–"
+NO_OUTAGES = "Без відключень"
+COMPARISON_HEADER = ["Черга", "Відключень", "Загалом", "Періоди"]
 
 
 def _outage_list(img: Image.Image, y_coord: int) -> List[Dict[str, str]]:
@@ -75,9 +77,40 @@ def analyze_all_queues(image: Image.Image) -> List[Dict]:
             "hours": hours,
             "minutes": minutes,
             "total_minutes": total_minutes,
+            "outages": outages,
         })
     results.sort(key=queue_sort_key)
     return results
+
+
+def _to_minutes(clock: str) -> int:
+    """Convert 'HH:MM' (also '24:00') to minutes since midnight."""
+    hours, minutes = clock.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def outage_spans(outages: List[Dict[str, str]]) -> List[Tuple[int, int]]:
+    """Convert outages to (start, end) spans in minutes since midnight."""
+    return [(_to_minutes(o["start"]), _to_minutes(o["end"])) for o in outages]
+
+
+def comparison_text(rows: List[Dict]) -> str:
+    """
+    Format comparison rows as tab-separated text, ready for a spreadsheet.
+
+    A header line is followed by one line per queue: queue, outage count, total
+    time and the periods ('13:00–15:30; 18:00–20:00', or 'Без відключень').
+    """
+    lines = ["\t".join(COMPARISON_HEADER)]
+    for row in rows:
+        periods = "; ".join(f"{o['start']}{EN_DASH}{o['end']}" for o in row["outages"])
+        lines.append("\t".join([
+            row["queue"],
+            str(row["count"]),
+            f"{row['hours']} год {row['minutes']} хв",
+            periods or NO_OUTAGES,
+        ]))
+    return "\n".join(lines)
 
 
 def outage_lines(outages: List[Dict[str, str]]) -> List[str]:
@@ -88,7 +121,7 @@ def outage_lines(outages: List[Dict[str, str]]) -> List[str]:
 def result_text(result: Dict) -> str:
     """Readable multi-line text for a result dict: outage lines and the total."""
     if not result["outages"]:
-        return "Без відключень"
+        return NO_OUTAGES
     lines = outage_lines(result["outages"])
     lines.append("")
     lines.append(f"Загалом: {result['total_outage_time']['formatted']}")

@@ -118,6 +118,9 @@ class ModernTheme:
                 'button_bg': '#0e639c',
                 'button_hover': '#1177bb',
                 'button_fg': '#ffffff',
+                'secondary_button_bg': '#2d2d2d',
+                'secondary_button_hover': '#3d3d3d',
+                'secondary_button_border': '#6a6a6a',
                 'accent': '#0e639c',
                 'border': '#3c3c3c',
                 'text_secondary': '#a0a0a0',
@@ -135,6 +138,9 @@ class ModernTheme:
                 'button_bg': '#0078d4',
                 'button_hover': '#106ebe',
                 'button_fg': '#ffffff',
+                'secondary_button_bg': '#ffffff',
+                'secondary_button_hover': '#e5eef8',
+                'secondary_button_border': '#a0a0a0',
                 'accent': '#0078d4',
                 'border': '#d0d0d0',
                 'text_secondary': '#707070',
@@ -166,10 +172,19 @@ QComboBox QAbstractItemView {{ background-color: {colors['input_bg']}; color: {c
 QCalendarWidget QWidget {{ background-color: {colors['input_bg']}; color: {colors['input_fg']}; }}
 QHeaderView::section {{ background-color: {colors['secondary_bg']}; color: {colors['fg']};
     border: 1px solid {colors['border']}; padding: 4px; }}
-QPushButton {{ background-color: {colors['button_bg']}; color: {colors['button_fg']};
-    border: none; border-radius: 4px; padding: 6px 14px; }}
-QPushButton:hover {{ background-color: {colors['button_hover']}; }}
-QPushButton:disabled {{ background-color: {colors['border']}; color: {colors['text_secondary']}; }}
+QTableWidget::item:selected {{ background-color: {colors['accent']}; color: {colors['button_fg']}; }}
+QPushButton {{ background-color: {colors['secondary_button_bg']}; color: {colors['fg']};
+    border: 1px solid {colors['secondary_button_border']}; border-radius: 4px; padding: 5px 13px; }}
+QPushButton:hover {{ background-color: {colors['secondary_button_hover']}; }}
+QPushButton:focus {{ border: 2px solid {colors['accent']}; padding: 4px 12px; }}
+QPushButton:disabled {{ background-color: {colors['bg']}; color: {colors['text_secondary']};
+    border: 1px solid {colors['border']}; }}
+QPushButton#primary {{ background-color: {colors['button_bg']}; color: {colors['button_fg']};
+    border: 1px solid {colors['button_bg']}; }}
+QPushButton#primary:hover {{ background-color: {colors['button_hover']}; }}
+QPushButton#primary:focus {{ border: 2px solid {colors['fg']}; padding: 4px 12px; }}
+QPushButton#primary:disabled {{ background-color: {colors['border']}; color: {colors['text_secondary']};
+    border: 1px solid {colors['border']}; }}
 QTabWidget::pane {{ border: 1px solid {colors['border']}; }}
 QTabBar::tab {{ background-color: {colors['secondary_bg']}; color: {colors['fg']}; padding: 6px 14px; }}
 QTabBar::tab:selected {{ background-color: {colors['accent']}; color: {colors['button_fg']}; }}
