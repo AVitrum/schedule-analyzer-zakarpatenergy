@@ -207,6 +207,7 @@ def test_parse_wrong_key_is_unexpected():
 def test_source_label():
     up = datetime(2026, 12, 21, 20, 8, 6, tzinfo=timezone.utc)
     text = source_label("tomorrow", up)
-    assert "(завтра)" in text and "21.12.2026 22:08" in text
+    assert "(завтра)" in text and "опубліковано 21.12.2026 22:08" in text
+    assert "завантажено" not in text
     assert text.endswith("Перевірте дату в заголовку зображення.")
     assert "(сьогодні)" in source_label("today", None)

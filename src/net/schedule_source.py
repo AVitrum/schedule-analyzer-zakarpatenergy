@@ -202,7 +202,7 @@ def source_label(slot: str, upload_utc: Optional[datetime]) -> str:
     text = f"Джерело: сайт постачальника ({_SLOT_LABELS[slot]})"
     if upload_utc is not None:
         stamp = upload_utc.astimezone(KYIV).strftime("%d.%m.%Y %H:%M")
-        text += f", завантажено {stamp}"
+        text += f", опубліковано {stamp}"
     return text + ". Перевірте дату в заголовку зображення."
 
 
