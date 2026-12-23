@@ -24,6 +24,7 @@ if errorlevel 1 (
 "%PY%" -X utf8 -m PyInstaller --noconfirm --clean --onefile --windowed --name ScheduleAnalyzer ^
     --collect-data pytz --collect-data icalendar --hidden-import icalendar --hidden-import pytz ^
     --exclude-module tkinter ^
+    --icon assets\app.ico --add-data "assets\app.ico;assets" ^
     main.py
 if errorlevel 1 (
     echo ПОМИЛКА: PyInstaller завершився з помилкою.
