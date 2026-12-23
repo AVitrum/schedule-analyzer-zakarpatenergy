@@ -3,6 +3,7 @@
 - `main.py` — starts the PySide6 app, then calls `fetch_on_start`; hidden `--self-check <image> <out.ics> [queue]`.
 - `src/self_check.py` — `run_self_check`: window-less analysis + ICS, exit code 0/1.
 - `build_exe.bat` — onefile windowed PyInstaller build; python from `SCHEDULE_ANALYZER_PYTHON`, `.venv`, or PATH.
+- `assets/` — icon SVGs and the generated `app.ico`; regenerate with `tools/make_icon.py`.
 - `analyze_schedule.py` — frozen schedule analysis (config, row reading). Do not edit.
 - `src/ui/main_window.py` — `ScheduleAnalyzerWindow`: tabs Результат / Порівняння черг / Зображення, Copy, Save, Calendar; `clamp_size` limits the start size to the screen; injectable downloader/settings/clock, `fetch_on_start`, `refresh` (button «Оновити», cooldown timer), menu switch «Завантажувати при запуску».
 - `src/ui/timeline.py` — `QueueTimeline` painted 24-hour lanes; `label_hours` picks non-overlapping labels.
